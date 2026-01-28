@@ -1,0 +1,2129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BAIC Business Case Calculator v4.0</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/recharts@2.5.0/dist/Recharts.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #f9fafb; }
+    #root { width: 100%; min-height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+    const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LineChart, Line, ResponsiveContainer, Cell, ReferenceLine, Label } = Recharts;
+
+const BAICCalculator = () => {
+  // Navigation and UI state
+  const [activeTab, setActiveTab] = useState('inputs');
+  const [activeModal, setActiveModal] = useState(null);
+  const [pathMode, setPathMode] = useState('quick');
+  
+  // Multi-Use Case state structure
+  const [useCases, setUseCases] = useState([
+    {
+      id: '1',
+      name: 'Use Case 1',
+      useCase: 'AP Automation',
+      tshirtSize: 'medium',
+      customTransactionVolume: 187500,
+      useCustomVolume: false,
+      fteHoursAutomated: 4800,
+      loadedCostPerHour: 250,
+      baselineErrorRate: 2.0,
+      errorReductionPercent: 65,
+      costPerError: 1800
+    }
+  ]);
+  
+  // Shared parameters across all use cases
+  const [sharedParams, setSharedParams] = useState({
+    creditPrice: 5,
+    contractTerm: 3,
+    numPlatformLayers: 4,
+    platformLayerPrice: 75000,
+    paymentTerms: 'full_upfront',
+    bonusCreditsPercent: 20,
+    buildCycles: 6,
+    reworkFactor: 1.5,
+    retriesOverhead: 1.1,
+    pilotMonths: 3,
+    eventsPerTransaction: 80,
+    y2Growth: 0.20,
+    y3Growth: 0.12,
+    y4Growth: 0.10,
+    y5Growth: 0.08
+  });
+  
+  // Scenario management state
+  const [scenarios, setScenarios] = useState([]);
+  const [currentScenarioName, setCurrentScenarioName] = useState('');
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [selectedScenarios, setSelectedScenarios] = useState([]);
+  
+  // Calculations state
+  const [calculations, setCalculations] = useState(null);
+
+  const tshirtSizes = {
+    small: { transactions: 62500, examples: '5,200 invoices/month • 260 calls/day • 17,500 loan apps/quarter' },
+    medium: { transactions: 187500, examples: '15,600 invoices/month • 780 calls/day • 52,000 claims/quarter' },
+    large: { transactions: 312500, examples: '26,000 invoices/month • 1,300 calls/day • 87,000 claims/quarter' }
+  };
+
+  const useCaseOptions = [
+    'AP Automation', 'Customer Service', 'Claims Processing', 'Loan Processing',
+    'Order-to-Cash', 'Contract Review', 'Financial Statement Spreading', 'IT Support Tickets', 'Other - Custom'
+  ];
+
+  const helpContent = {
+    roi: {
+      title: "1st Year ROI",
+      content: `Formula: ((Total Annual Value - Annual Cost) / Annual Cost) × 100
+
+This represents your return on investment in the first year of the contract.
+
+Total Annual Value includes:
+• Labor savings: FTE Hours Automated × Loaded Cost per Hour  
+• Error reduction benefits: Error Reduction % × Cost per Error
+• Aggregated across all use cases
+
+Annual Cost includes:
+• Platform fees: Number of Layers × Price per Layer
+• Consumption fees: Credits × Price per Credit × Number of Use Cases
+
+A positive ROI means the value created exceeds the cost in Year 1.`
+    },
+    payback: {
+      title: "Payback Period",
+      content: `Formula: (Annual Cost / Total Annual Value) × 12 months
+
+This shows how many months until the cumulative value created equals your annual investment.
+
+Green (<12 months): Excellent payback
+Amber (12-24 months): Good payback
+Red (>24 months): Longer payback period`
+    },
+    utilization: {
+      title: "Credit Utilization Rate",
+      content: `Formula: Expected Credits Burned ÷ Total Credits Available
+
+This shows what percentage of your contracted credits you're projected to use across all use cases.
+
+Target Range: 65-85% (optimal)
+• Below 40%: Overcommitted—paying for unused capacity
+• 40-65%: Conservative but acceptable
+• 65-85%: Optimal balance of efficiency and headroom
+• 85-95%: Acceptable but tight—limited buffer
+• Above 95%: Overrun risk—may exceed capacity`
+    },
+    buildCycles: {
+      title: "Build Cycles",
+      content: `Number of training and iteration cycles required to achieve production-ready accuracy.
+
+Each cycle includes:
+• Model training on enterprise data
+• Validation against test cases
+• Performance tuning and optimization
+• Edge case identification and handling
+
+Typical ranges:
+• Simple use cases (classification, routing): 4-5 cycles
+• Medium complexity (extraction, summarization): 6-7 cycles
+• High complexity (multi-step reasoning, legal/medical): 8-10 cycles
+
+Default: 6 cycles (represents typical enterprise deployment)`
+    },
+    reworkFactor: {
+      title: "Rework Factor",
+      content: `Multiplier accounting for iterative refinement and edge case handling during the Build phase.
+
+Captures additional processing for:
+• Failed test cases requiring model adjustment
+• Edge case discovery and remediation
+• Integration debugging and fixes
+• Performance optimization iterations
+
+Typical ranges:
+• Well-defined processes (invoice processing): 1.2-1.3x
+• Standard enterprise workflows: 1.5x (default)
+• Complex domains (legal contracts, medical records): 1.8-2.5x
+• Novel use cases with high uncertainty: 2.0-3.0x
+
+A 1.5x factor means 50% more processing than base build events to account for real-world complexity.`
+    },
+    retriesOverhead: {
+      title: "Retries/Overhead Factor",
+      content: `Multiplier for additional processing overhead from retries, error handling, and system-level operations.
+
+Accounts for:
+• Failed queries requiring retry (network issues, rate limits)
+• Error correction and validation loops
+• Logging, monitoring, and audit trail generation
+• System-level overhead (authentication, routing)
+
+Typical ranges:
+• Stable production environments: 1.05-1.1x
+• Standard enterprise deployments: 1.1x (default)
+• High-reliability requirements: 1.15-1.2x
+
+A 1.1x factor means 10% additional processing beyond core AI operations.`
+    },
+    pilotMonths: {
+      title: "Pilot Duration",
+      content: `Length of limited production validation period before full-scale deployment.
+
+Pilot phase includes:
+• Real user testing with production workflows
+• Performance monitoring and optimization
+• Change management and user training
+• Incremental volume ramp-up
+
+Typical ranges:
+• Simple, low-risk use cases: 1-2 months
+• Standard enterprise deployments: 3 months (default)
+• Complex or mission-critical systems: 4-6 months
+• Highly regulated environments: 6-12 months
+
+Pilot credits are calculated based on 150,000 events/month (conservative production volume).`
+    },
+    eventsPerTransaction: {
+      title: "Events per Transaction",
+      content: `Number of AI processing events (queries) required per business transaction.
+
+Events include:
+• User questions or requests
+• Agent decision points
+• Model inference calls
+• Tool invocations (database lookups, API calls)
+• Retrieval operations (RAG, knowledge base)
+• Policy checks and validations
+• Retry steps
+
+Typical ranges by use case complexity:
+• Simple classification/routing: 20-40 events
+• Document extraction/summarization: 60-100 events
+• Multi-step orchestration (AP automation): 80-120 events (default: 80)
+• Complex reasoning (contract review): 100-150 events
+• Highly interactive workflows: 150-300 events
+
+This parameter significantly impacts runtime credit consumption. Validate with pilot data when available.`
+    },
+    yearlyGrowth: {
+      title: "Year-over-Year Growth Rates",
+      content: `Annual growth rates for transaction volume as adoption scales across the organization.
+
+Defaults reflect typical enterprise AI adoption curves:
+• Year 2: 20% - Rapid early adoption after pilot success
+• Year 3: 12% - Growth continues as word spreads
+• Year 4: 10% - Approaching steady state
+• Year 5: 8% - Mature, stable utilization
+
+Factors influencing growth:
+• Organizational change management effectiveness
+• User satisfaction and advocacy
+• Process scope expansion
+• Additional departments onboarding
+• Integration with adjacent workflows
+
+Conservative scenarios: 5-10% annual growth
+Aggressive scenarios: 20-30% early years, 10-15% later years
+
+Growth rates are shared across all use cases but can be adjusted to reflect portfolio-wide expansion patterns.`
+    }
+  };
+
+  // Load scenarios from localStorage on mount
+  useEffect(() => {
+    const stored = localStorage.getItem('baic_scenarios');
+    if (stored) {
+      try {
+        setScenarios(JSON.parse(stored));
+      } catch (e) {
+        console.error('Error loading scenarios:', e);
+      }
+    }
+  }, []);
+
+  // Save scenarios to localStorage whenever they change
+  useEffect(() => {
+    if (scenarios.length > 0) {
+      localStorage.setItem('baic_scenarios', JSON.stringify(scenarios));
+    }
+  }, [scenarios]);
+
+  // Recalculate whenever use cases or shared params change
+  useEffect(() => {
+    calculateBusinessCase();
+  }, [useCases, sharedParams]);
+
+  // Use case management functions
+  const addUseCase = () => {
+    const newId = String(Math.max(...useCases.map(uc => parseInt(uc.id)), 0) + 1);
+    setUseCases([...useCases, {
+      id: newId,
+      name: `Use Case ${useCases.length + 1}`,
+      useCase: 'AP Automation',
+      tshirtSize: 'medium',
+      customTransactionVolume: 187500,
+      useCustomVolume: false,
+      fteHoursAutomated: 4800,
+      loadedCostPerHour: 250,
+      baselineErrorRate: 2.0,
+      errorReductionPercent: 65,
+      costPerError: 1800
+    }]);
+  };
+
+  const removeUseCase = (id) => {
+    if (useCases.length > 1) {
+      setUseCases(useCases.filter(uc => uc.id !== id));
+    }
+  };
+
+  const updateUseCase = (id, field, value) => {
+    setUseCases(useCases.map(uc => 
+      uc.id === id ? { ...uc, [field]: value } : uc
+    ));
+  };
+
+  const updateSharedParam = (field, value) => {
+    setSharedParams(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Scenario management functions
+  const saveScenario = (name) => {
+    const scenario = {
+      id: Date.now().toString(),
+      name: name || `Scenario ${scenarios.length + 1}`,
+      timestamp: new Date().toISOString(),
+      useCases: JSON.parse(JSON.stringify(useCases)),
+      sharedParams: JSON.parse(JSON.stringify(sharedParams)),
+      calculations: calculations ? JSON.parse(JSON.stringify(calculations)) : null
+    };
+    setScenarios([...scenarios, scenario]);
+    setShowSaveModal(false);
+    setCurrentScenarioName('');
+  };
+
+  const loadScenario = (scenarioId) => {
+    const scenario = scenarios.find(s => s.id === scenarioId);
+    if (scenario) {
+      setUseCases(JSON.parse(JSON.stringify(scenario.useCases)));
+      setSharedParams(JSON.parse(JSON.stringify(scenario.sharedParams)));
+    }
+  };
+
+  const deleteScenario = (scenarioId) => {
+    setScenarios(scenarios.filter(s => s.id !== scenarioId));
+    setSelectedScenarios(selectedScenarios.filter(id => id !== scenarioId));
+  };
+
+  const calculateBusinessCase = () => {
+    const queriesPerCredit = 100;
+    const numUseCases = useCases.length;
+    
+    // Calculate per use case
+    const useCaseResults = useCases.map(uc => {
+      const transactionVolume = uc.useCustomVolume ? uc.customTransactionVolume : 
+        (uc.tshirtSize ? tshirtSizes[uc.tshirtSize].transactions : uc.customTransactionVolume);
+      
+      // Build/Pilot (Year 1 only, shared across use cases but calculated per UC for clarity)
+      const buildBase = 125000;
+      const complexityMultiplier = 1.5;
+      const integrationFactor = 0.8;
+      const adjustedBuild = buildBase * complexityMultiplier * integrationFactor;
+      const totalBuildEvents = adjustedBuild * sharedParams.buildCycles * sharedParams.reworkFactor * sharedParams.retriesOverhead;
+      const buildCredits = totalBuildEvents / queriesPerCredit;
+      
+      const pilotMonthlyEvents = 150000;
+      const totalPilotEvents = pilotMonthlyEvents * sharedParams.pilotMonths;
+      const pilotCredits = totalPilotEvents / queriesPerCredit;
+      
+      const buildPilotCredits = buildCredits + pilotCredits;
+      
+      // Runtime by year
+      const runtimeByYear = [];
+      let currentVolume = transactionVolume;
+      const growthRates = [0, sharedParams.y2Growth, sharedParams.y3Growth, sharedParams.y4Growth, sharedParams.y5Growth];
+      
+      for (let year = 0; year < sharedParams.contractTerm; year++) {
+        if (year > 0) {
+          currentVolume = currentVolume * (1 + growthRates[year]);
+        }
+        const events = currentVolume * sharedParams.eventsPerTransaction;
+        const credits = events / queriesPerCredit;
+        runtimeByYear.push({ year: year + 1, credits: credits });
+      }
+      
+      // Total credits burned for this use case
+      const totalRuntimeCredits = runtimeByYear.reduce((sum, y) => sum + y.credits, 0);
+      const totalCredits = buildPilotCredits + totalRuntimeCredits;
+      
+      // Value for this use case
+      const annualLaborSavings = uc.fteHoursAutomated * uc.loadedCostPerHour;
+      // Fixed formula: Volume × Error Rate × Error Reduction % × Cost per Error
+      const baselineErrors = transactionVolume * (uc.baselineErrorRate / 100);
+      const errorsPrevented = baselineErrors * (uc.errorReductionPercent / 100);
+      const annualErrorSavings = errorsPrevented * uc.costPerError;
+      const totalAnnualValue = annualLaborSavings + annualErrorSavings;
+      
+      return {
+        id: uc.id,
+        name: uc.name,
+        buildCredits,
+        pilotCredits,
+        buildPilotCredits,
+        runtimeByYear,
+        totalCredits,
+        annualLaborSavings,
+        annualErrorSavings,
+        totalAnnualValue
+      };
+    });
+    
+    // Aggregate across all use cases
+    const totalBuildCredits = useCaseResults.reduce((sum, uc) => sum + uc.buildCredits, 0);
+    const totalPilotCredits = useCaseResults.reduce((sum, uc) => sum + uc.pilotCredits, 0);
+    const totalBuildPilotCredits = useCaseResults.reduce((sum, uc) => sum + uc.buildPilotCredits, 0);
+    const totalCreditsAllUseCases = useCaseResults.reduce((sum, uc) => sum + uc.totalCredits, 0);
+    const totalAnnualValueAllUseCases = useCaseResults.reduce((sum, uc) => sum + uc.totalAnnualValue, 0);
+    
+    // Contract financials
+    const creditsPerYearPerUseCase = 160000;
+    const bonusMultiplier = sharedParams.paymentTerms === 'full_upfront' ? 
+      (1 + sharedParams.bonusCreditsPercent / 100) : 1;
+    const totalCreditsPerYearPerUseCase = creditsPerYearPerUseCase * bonusMultiplier;
+    const totalCreditsAvailablePerYear = totalCreditsPerYearPerUseCase * numUseCases;
+    const totalCreditsAvailableTerm = totalCreditsAvailablePerYear * sharedParams.contractTerm;
+    
+    const annualPlatformFee = sharedParams.platformLayerPrice * sharedParams.numPlatformLayers;
+    const annualConsumptionFee = (creditsPerYearPerUseCase * numUseCases) * sharedParams.creditPrice;
+    const annualTotal = annualPlatformFee + annualConsumptionFee;
+    const totalContractValue = annualTotal * sharedParams.contractTerm;
+    const amountDueYear1 = sharedParams.paymentTerms === 'full_upfront' ? totalContractValue : annualTotal;
+    
+    // Utilization by year (aggregated)
+    const utilizationByYear = [];
+    for (let year = 0; year < sharedParams.contractTerm; year++) {
+      const yearNum = year + 1;
+      const buildPilotForYear = year === 0 ? totalBuildPilotCredits : 0;
+      const runtimeForYear = useCaseResults.reduce((sum, uc) => 
+        sum + (uc.runtimeByYear[year]?.credits || 0), 0);
+      const totalForYear = buildPilotForYear + runtimeForYear;
+      utilizationByYear.push({
+        year: yearNum,
+        utilization: totalForYear / totalCreditsAvailablePerYear
+      });
+    }
+    
+    const overallUtilization = totalCreditsAllUseCases / totalCreditsAvailableTerm;
+    const headroom = totalCreditsAvailableTerm - totalCreditsAllUseCases;
+    
+    // Risk assessment
+    const buildPilotPercent = totalBuildPilotCredits / (totalBuildPilotCredits + useCaseResults.reduce((sum, uc) => 
+      sum + uc.runtimeByYear[0].credits, 0));
+    let riskStatus = 'Healthy';
+    let riskColor = '#10b981';
+    let riskMessage = '';
+    
+    const lastYearUtil = utilizationByYear[utilizationByYear.length - 1].utilization;
+    const allYearsHigh = utilizationByYear.every(y => y.utilization > 0.85);
+    
+    if (overallUtilization > 0.95 || lastYearUtil > 0.95) {
+      riskStatus = 'Risk';
+      riskColor = '#ef4444';
+      riskMessage = `Overrun risk in later years. Runtime growth assumptions may be aggressive across ${numUseCases} use case${numUseCases > 1 ? 's' : ''}.`;
+    } else if (allYearsHigh && buildPilotPercent < 0.1) {
+      riskStatus = 'Monitor';
+      riskColor = '#f59e0b';
+      riskMessage = 'Tight but manageable across contract term. Recommend monitoring actual consumption quarterly.';
+    } else if (utilizationByYear[0].utilization > 0.85 && buildPilotPercent > 0.2 && utilizationByYear.slice(1).every(y => y.utilization < 0.85)) {
+      riskStatus = 'Healthy';
+      riskColor = '#10b981';
+      riskMessage = 'Year 1 includes one-time development costs. This front-loading is standard for enterprise AI implementations.';
+    } else if (overallUtilization < 0.4) {
+      riskStatus = 'Monitor';
+      riskColor = '#f59e0b';
+      riskMessage = 'Conservative credit commitment with significant headroom. Consider scaling additional use cases.';
+    } else {
+      riskStatus = 'Healthy';
+      riskColor = '#10b981';
+      riskMessage = 'Utilization pattern is well-balanced across the contract term. Credit commitment aligns with expected consumption.';
+    }
+    
+    // ROI calculations
+    const firstYearROI = ((totalAnnualValueAllUseCases - annualTotal) / annualTotal) * 100;
+    const paybackMonths = (annualTotal / totalAnnualValueAllUseCases) * 12;
+    const contractTermROI = ((totalAnnualValueAllUseCases * sharedParams.contractTerm - totalContractValue) / totalContractValue) * 100;
+    
+    const roiColor = firstYearROI > 0 ? '#10b981' : '#ef4444';
+    const paybackColor = paybackMonths < 12 ? '#10b981' : paybackMonths < 24 ? '#f59e0b' : '#ef4444';
+    const utilizationColor = riskColor;
+    
+    setCalculations({
+      useCaseResults,
+      totalBuildCredits,
+      totalPilotCredits,
+      totalBuildPilotCredits,
+      totalCreditsAllUseCases,
+      totalCreditsAvailablePerYear,
+      totalCreditsAvailableTerm,
+      totalContractValue,
+      amountDueYear1,
+      annualTotal,
+      annualPlatformFee,
+      annualConsumptionFee,
+      overallUtilization,
+      headroom,
+      utilizationByYear,
+      riskStatus,
+      riskColor,
+      riskMessage,
+      totalAnnualValueAllUseCases,
+      firstYearROI,
+      paybackMonths,
+      contractTermROI,
+      roiColor,
+      paybackColor,
+      utilizationColor
+    });
+  };
+
+  const HelpModal = ({ isOpen, onClose, content }) => {
+    const modalRef = useRef(null);
+    useEffect(() => {
+      const handleClickOutside = (event) => {
+        if (modalRef.current && !modalRef.current.contains(event.target)) {
+          onClose();
+        }
+      };
+      if (isOpen) {
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+      }
+    }, [isOpen, onClose]);
+
+    if (!isOpen || !content) return null;
+
+    return (
+      <div style={{
+        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
+      }}>
+        <div ref={modalRef} style={{
+          backgroundColor: 'white', borderRadius: '8px', padding: '32px',
+          maxWidth: '600px', maxHeight: '80vh', overflow: 'auto',
+          boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)'
+        }}>
+          <h3 style={{ fontSize: '20px', fontWeight: '600', color: '#111827', margin: '0 0 16px 0' }}>
+            {content.title}
+          </h3>
+          <div style={{ fontSize: '14px', color: '#4b5563', lineHeight: '1.7', whiteSpace: 'pre-line' }}>
+            {content.content}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const HelpIcon = ({ modalKey }) => (
+    <button
+      onClick={(e) => { e.stopPropagation(); setActiveModal(modalKey); }}
+      style={{
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        width: '16px', height: '16px', borderRadius: '50%',
+        border: '1px solid #9ca3af', backgroundColor: 'transparent',
+        color: '#6b7280', fontSize: '11px', fontWeight: '600',
+        cursor: 'pointer', marginLeft: '6px', transition: 'all 0.2s'
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.backgroundColor = '#3b82f6';
+        e.currentTarget.style.borderColor = '#3b82f6';
+        e.currentTarget.style.color = 'white';
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.backgroundColor = 'transparent';
+        e.currentTarget.style.borderColor = '#9ca3af';
+        e.currentTarget.style.color = '#6b7280';
+      }}
+    >
+      i
+    </button>
+  );
+
+  const formatCurrency = (value) => {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(value);
+  };
+
+  const formatNumber = (value) => {
+    return new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(value);
+  };
+
+  const formatPercent = (value) => {
+    return `${(value * 100).toFixed(0)}%`;
+  };
+
+  const formatPayback = (months) => {
+    if (months <= 12) {
+      return `${Math.round(months)} mo`;
+    } else {
+      const years = Math.floor(months / 12);
+      const remainingMonths = Math.round(months % 12);
+      if (remainingMonths === 0) {
+        return `${years} year${years > 1 ? 's' : ''}`;
+      }
+      return `${years} year${years > 1 ? 's' : ''} ${remainingMonths} month${remainingMonths > 1 ? 's' : ''}`;
+    }
+  };
+
+  if (!calculations) {
+    return <div className="p-8">Loading calculations...</div>;
+  }
+
+  const waterfallData = [
+    { name: 'Build + Pilot', value: calculations.totalBuildPilotCredits, fill: '#1e40af' },
+    ...calculations.useCaseResults.map((uc, index) => ({
+      name: uc.name,
+      value: uc.runtimeByYear.reduce((sum, y) => sum + y.credits, 0),
+      fill: index === 0 ? '#10b981' : index === 1 ? '#059669' : index === 2 ? '#047857' : '#065f46'
+    })),
+    { name: 'Headroom', value: calculations.headroom, fill: '#9ca3af' }
+  ];
+
+  return (
+    <div style={{ 
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+      backgroundColor: '#f9fafb', minHeight: '100vh', padding: '24px'
+    }}>
+      <HelpModal isOpen={activeModal !== null} onClose={() => setActiveModal(null)} content={activeModal ? helpContent[activeModal] : null} />
+
+      {/* Save Scenario Modal */}
+      {showSaveModal && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.5)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
+        }}>
+          <div style={{
+            backgroundColor: 'white', borderRadius: '8px', padding: '32px',
+            maxWidth: '400px', width: '100%',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)'
+          }}>
+            <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#111827', margin: '0 0 16px 0' }}>
+              Save Scenario
+            </h3>
+            <input
+              type="text"
+              value={currentScenarioName}
+              onChange={(e) => setCurrentScenarioName(e.target.value)}
+              placeholder="Enter scenario name..."
+              style={{
+                width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                borderRadius: '6px', fontSize: '14px', marginBottom: '16px'
+              }}
+            />
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => { setShowSaveModal(false); setCurrentScenarioName(''); }}
+                style={{
+                  padding: '10px 20px', backgroundColor: 'white', color: '#374151',
+                  border: '1px solid #d1d5db', borderRadius: '6px', fontSize: '14px',
+                  fontWeight: '500', cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => saveScenario(currentScenarioName)}
+                style={{
+                  padding: '10px 20px', backgroundColor: '#3b82f6', color: 'white',
+                  border: 'none', borderRadius: '6px', fontSize: '14px',
+                  fontWeight: '500', cursor: 'pointer'
+                }}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
+        {/* Header with Scenario Management */}
+        <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '32px', marginBottom: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <h1 style={{ fontSize: '28px', fontWeight: '600', margin: '0 0 8px 0', color: '#111827' }}>
+                BAIC Business Case Calculator
+              </h1>
+              <p style={{ fontSize: '14px', color: '#6b7280', margin: 0 }}>
+                Investment-grade analysis for enterprise AI implementations
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '12px' }}>
+              <button
+                onClick={() => setShowSaveModal(true)}
+                style={{
+                  padding: '10px 20px', backgroundColor: '#3b82f6', color: 'white',
+                  border: 'none', borderRadius: '6px', fontSize: '14px',
+                  fontWeight: '500', cursor: 'pointer'
+                }}
+              >
+                Save Scenario
+              </button>
+              {scenarios.length > 0 && (
+                <select
+                  onChange={(e) => e.target.value && loadScenario(e.target.value)}
+                  style={{
+                    padding: '10px 16px', border: '1px solid #d1d5db',
+                    borderRadius: '6px', fontSize: '14px', backgroundColor: 'white',
+                    cursor: 'pointer'
+                  }}
+                  defaultValue=""
+                >
+                  <option value="">Load Scenario...</option>
+                  {scenarios.map(s => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Tab Navigation */}
+        <div style={{ backgroundColor: 'white', borderRadius: '8px', marginBottom: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', display: 'flex', borderBottom: '1px solid #e5e7eb' }}>
+          <button onClick={() => setActiveTab('inputs')} style={{
+            padding: '16px 32px', border: 'none', backgroundColor: 'transparent',
+            color: activeTab === 'inputs' ? '#3b82f6' : '#6b7280',
+            fontWeight: activeTab === 'inputs' ? '600' : '500',
+            cursor: 'pointer', fontSize: '14px',
+            borderBottom: activeTab === 'inputs' ? '3px solid #3b82f6' : '3px solid transparent'
+          }}>Inputs</button>
+          <button onClick={() => setActiveTab('dashboard')} style={{
+            padding: '16px 32px', border: 'none', backgroundColor: 'transparent',
+            color: activeTab === 'dashboard' ? '#3b82f6' : '#6b7280',
+            fontWeight: activeTab === 'dashboard' ? '600' : '500',
+            cursor: 'pointer', fontSize: '14px',
+            borderBottom: activeTab === 'dashboard' ? '3px solid #3b82f6' : '3px solid transparent'
+          }}>Dashboard</button>
+          <button onClick={() => setActiveTab('spreadsheet')} style={{
+            padding: '16px 32px', border: 'none', backgroundColor: 'transparent',
+            color: activeTab === 'spreadsheet' ? '#3b82f6' : '#6b7280',
+            fontWeight: activeTab === 'spreadsheet' ? '600' : '500',
+            cursor: 'pointer', fontSize: '14px',
+            borderBottom: activeTab === 'spreadsheet' ? '3px solid #3b82f6' : '3px solid transparent'
+          }}>Spreadsheet View</button>
+          {scenarios.length >= 2 && (
+            <button onClick={() => setActiveTab('compare')} style={{
+              padding: '16px 32px', border: 'none', backgroundColor: 'transparent',
+              color: activeTab === 'compare' ? '#3b82f6' : '#6b7280',
+              fontWeight: activeTab === 'compare' ? '600' : '500',
+              cursor: 'pointer', fontSize: '14px',
+              borderBottom: activeTab === 'compare' ? '3px solid #3b82f6' : '3px solid transparent'
+            }}>Compare Scenarios</button>
+          )}
+          <button onClick={() => setActiveTab('glossary')} style={{
+            padding: '16px 32px', border: 'none', backgroundColor: 'transparent',
+            color: activeTab === 'glossary' ? '#3b82f6' : '#6b7280',
+            fontWeight: activeTab === 'glossary' ? '600' : '500',
+            cursor: 'pointer', fontSize: '14px',
+            borderBottom: activeTab === 'glossary' ? '3px solid #3b82f6' : '3px solid transparent'
+          }}>Glossary & Methods</button>
+        </div>
+
+        {/* INPUTS TAB */}
+        {activeTab === 'inputs' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            {/* Path Selection */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 16px 0', color: '#111827' }}>
+                Choose Your Path
+              </h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div
+                  onClick={() => setPathMode('quick')}
+                  style={{
+                    padding: '20px',
+                    border: pathMode === 'quick' ? '2px solid #3b82f6' : '1px solid #d1d5db',
+                    borderRadius: '8px', cursor: 'pointer',
+                    backgroundColor: pathMode === 'quick' ? '#eff6ff' : 'white',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  <div style={{ fontSize: '16px', fontWeight: '600', color: '#111827', marginBottom: '8px' }}>
+                    Quick Estimate
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#6b7280', lineHeight: '1.5' }}>
+                    3 minutes • T-shirt sizing • Pre-populated defaults
+                  </div>
+                </div>
+                <div
+                  onClick={() => setPathMode('detailed')}
+                  style={{
+                    padding: '20px',
+                    border: pathMode === 'detailed' ? '2px solid #3b82f6' : '1px solid #d1d5db',
+                    borderRadius: '8px', cursor: 'pointer',
+                    backgroundColor: pathMode === 'detailed' ? '#eff6ff' : 'white',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  <div style={{ fontSize: '16px', fontWeight: '600', color: '#111827', marginBottom: '8px' }}>
+                    Detailed Business Case
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#6b7280', lineHeight: '1.5' }}>
+                    10 minutes • Custom volumes • Full parameter control
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Use Cases Section */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '32px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+                <h2 style={{ fontSize: '20px', fontWeight: '600', margin: 0, color: '#111827' }}>
+                  Use Cases ({useCases.length})
+                </h2>
+                <button
+                  onClick={addUseCase}
+                  style={{
+                    padding: '10px 20px', backgroundColor: '#3b82f6', color: 'white',
+                    border: 'none', borderRadius: '6px', fontSize: '14px',
+                    fontWeight: '500', cursor: 'pointer'
+                  }}
+                >
+                  + Add Use Case
+                </button>
+              </div>
+
+              {useCases.map((uc, index) => (
+                <div key={uc.id} style={{
+                  marginBottom: index < useCases.length - 1 ? '24px' : 0,
+                  paddingBottom: index < useCases.length - 1 ? '24px' : 0,
+                  borderBottom: index < useCases.length - 1 ? '1px solid #e5e7eb' : 'none'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                    <input
+                      type="text"
+                      value={uc.name}
+                      onChange={(e) => updateUseCase(uc.id, 'name', e.target.value)}
+                      style={{
+                        fontSize: '16px', fontWeight: '600', color: '#111827',
+                        border: 'none', borderBottom: '2px solid transparent',
+                        padding: '4px 0',
+                        '&:focus': { borderBottom: '2px solid #3b82f6', outline: 'none' }
+                      }}
+                    />
+                    {useCases.length > 1 && (
+                      <button
+                        onClick={() => removeUseCase(uc.id)}
+                        style={{
+                          padding: '6px 12px', backgroundColor: '#fee2e2', color: '#991b1b',
+                          border: 'none', borderRadius: '4px', fontSize: '12px',
+                          fontWeight: '500', cursor: 'pointer'
+                        }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+                        Use Case Type
+                      </label>
+                      <select
+                        value={uc.useCase}
+                        onChange={(e) => updateUseCase(uc.id, 'useCase', e.target.value)}
+                        style={{
+                          width: '100%', padding: '10px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px', backgroundColor: 'white'
+                        }}
+                      >
+                        {useCaseOptions.map(option => (
+                          <option key={option} value={option}>{option}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+                        Deployment Scale
+                      </label>
+                      {pathMode === 'detailed' && (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={uc.useCustomVolume}
+                            onChange={(e) => updateUseCase(uc.id, 'useCustomVolume', e.target.checked)}
+                            style={{ width: '14px', height: '14px' }}
+                          />
+                          <span style={{ fontSize: '12px', color: '#6b7280' }}>Custom volume</span>
+                        </label>
+                      )}
+                      {uc.useCustomVolume ? (
+                        <input
+                          type="number"
+                          value={uc.customTransactionVolume}
+                          onChange={(e) => updateUseCase(uc.id, 'customTransactionVolume', parseInt(e.target.value))}
+                          style={{
+                            width: '100%', padding: '10px', border: '1px solid #d1d5db',
+                            borderRadius: '6px', fontSize: '14px'
+                          }}
+                        />
+                      ) : (
+                        <select
+                          value={uc.tshirtSize}
+                          onChange={(e) => updateUseCase(uc.id, 'tshirtSize', e.target.value)}
+                          style={{
+                            width: '100%', padding: '10px', border: '1px solid #d1d5db',
+                            borderRadius: '6px', fontSize: '14px', backgroundColor: 'white'
+                          }}
+                        >
+                          <option value="small">Small ({formatNumber(tshirtSizes.small.transactions)})</option>
+                          <option value="medium">Medium ({formatNumber(tshirtSizes.medium.transactions)})</option>
+                          <option value="large">Large ({formatNumber(tshirtSizes.large.transactions)})</option>
+                        </select>
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+                        FTE Hours Automated (annually)
+                      </label>
+                      <input
+                        type="number"
+                        value={uc.fteHoursAutomated}
+                        onChange={(e) => updateUseCase(uc.id, 'fteHoursAutomated', parseFloat(e.target.value))}
+                        style={{
+                          width: '100%', padding: '10px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+                        Loaded Cost per Hour ($)
+                      </label>
+                      <input
+                        type="number"
+                        value={uc.loadedCostPerHour}
+                        onChange={(e) => updateUseCase(uc.id, 'loadedCostPerHour', parseFloat(e.target.value))}
+                        style={{
+                          width: '100%', padding: '10px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+                        Baseline Error Rate (%)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={uc.baselineErrorRate}
+                        onChange={(e) => updateUseCase(uc.id, 'baselineErrorRate', parseFloat(e.target.value))}
+                        style={{
+                          width: '100%', padding: '10px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                      <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '4px' }}>
+                        % of transactions with errors before AI (typical: 1-5%)
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+                        Error Reduction (%)
+                      </label>
+                      <input
+                        type="number"
+                        value={uc.errorReductionPercent}
+                        onChange={(e) => updateUseCase(uc.id, 'errorReductionPercent', parseFloat(e.target.value))}
+                        style={{
+                          width: '100%', padding: '10px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+                        Cost per Error ($)
+                      </label>
+                      <input
+                        type="number"
+                        value={uc.costPerError}
+                        onChange={(e) => updateUseCase(uc.id, 'costPerError', parseFloat(e.target.value))}
+                        style={{
+                          width: '100%', padding: '10px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ 
+                    marginTop: '16px', padding: '12px',
+                    backgroundColor: '#f3f4f6', borderRadius: '6px'
+                  }}>
+                    <div style={{ fontSize: '12px', fontWeight: '500', color: '#6b7280', marginBottom: '4px' }}>
+                      Annual Value for {uc.name}:
+                    </div>
+                    <div style={{ fontSize: '16px', fontWeight: '700', color: '#10b981' }}>
+                      {calculations && calculations.useCaseResults.find(r => r.id === uc.id) && 
+                        formatCurrency(calculations.useCaseResults.find(r => r.id === uc.id).totalAnnualValue)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Commercial Terms */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '32px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h2 style={{ fontSize: '20px', fontWeight: '600', margin: '0 0 24px 0', color: '#111827' }}>
+                Commercial Terms
+              </h2>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px' }}>
+                    Contract Term (years)
+                  </label>
+                  <select
+                    value={sharedParams.contractTerm}
+                    onChange={(e) => updateSharedParam('contractTerm', parseInt(e.target.value))}
+                    style={{
+                      width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                      borderRadius: '6px', fontSize: '14px', backgroundColor: 'white'
+                    }}
+                  >
+                    {[1, 2, 3, 4, 5].map(year => (
+                      <option key={year} value={year}>{year}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px' }}>
+                    Credit Price ($/credit)
+                  </label>
+                  <input
+                    type="number"
+                    value={sharedParams.creditPrice}
+                    onChange={(e) => updateSharedParam('creditPrice', parseFloat(e.target.value))}
+                    style={{
+                      width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                      borderRadius: '6px', fontSize: '14px'
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px' }}>
+                    Number of Platform Layers
+                  </label>
+                  <input
+                    type="number"
+                    value={sharedParams.numPlatformLayers}
+                    onChange={(e) => updateSharedParam('numPlatformLayers', parseInt(e.target.value))}
+                    style={{
+                      width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                      borderRadius: '6px', fontSize: '14px'
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px' }}>
+                    Platform Layer Price ($/year)
+                  </label>
+                  <input
+                    type="number"
+                    value={sharedParams.platformLayerPrice}
+                    onChange={(e) => updateSharedParam('platformLayerPrice', parseFloat(e.target.value))}
+                    style={{
+                      width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                      borderRadius: '6px', fontSize: '14px'
+                    }}
+                  />
+                </div>
+              </div>
+
+              {pathMode === 'detailed' && (
+                <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
+                  <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 16px 0', color: '#111827' }}>
+                    Payment Terms
+                  </h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                    <div
+                      onClick={() => updateSharedParam('paymentTerms', 'full_upfront')}
+                      style={{
+                        padding: '16px',
+                        border: sharedParams.paymentTerms === 'full_upfront' ? '2px solid #3b82f6' : '1px solid #d1d5db',
+                        borderRadius: '6px', cursor: 'pointer',
+                        backgroundColor: sharedParams.paymentTerms === 'full_upfront' ? '#eff6ff' : 'white'
+                      }}
+                    >
+                      <div style={{ fontSize: '14px', fontWeight: '600', color: '#111827', marginBottom: '4px' }}>
+                        Full Upfront
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                        Pay entire contract upfront • {sharedParams.bonusCreditsPercent}% bonus credits
+                      </div>
+                    </div>
+                    <div
+                      onClick={() => updateSharedParam('paymentTerms', 'annual')}
+                      style={{
+                        padding: '16px',
+                        border: sharedParams.paymentTerms === 'annual' ? '2px solid #3b82f6' : '1px solid #d1d5db',
+                        borderRadius: '6px', cursor: 'pointer',
+                        backgroundColor: sharedParams.paymentTerms === 'annual' ? '#eff6ff' : 'white'
+                      }}
+                    >
+                      <div style={{ fontSize: '14px', fontWeight: '600', color: '#111827', marginBottom: '4px' }}>
+                        Annual
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                        Pay annually • No bonus credits
+                      </div>
+                    </div>
+                  </div>
+
+                  {sharedParams.paymentTerms === 'full_upfront' && (
+                    <div style={{ marginTop: '16px' }}>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px' }}>
+                        Bonus Credits (%)
+                      </label>
+                      <input
+                        type="number"
+                        value={sharedParams.bonusCreditsPercent}
+                        onChange={(e) => updateSharedParam('bonusCreditsPercent', parseFloat(e.target.value))}
+                        style={{
+                          width: '200px', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Advanced Parameters - Detailed Mode */}
+            {pathMode === 'detailed' && (
+              <>
+                <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '32px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+                  <h2 style={{ fontSize: '20px', fontWeight: '600', margin: '0 0 8px 0', color: '#111827' }}>
+                    Build & Pilot Parameters
+                  </h2>
+                  <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 24px 0' }}>
+                    Shared across all use cases
+                  </p>
+                  
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                        Build Cycles (default: 6)
+                        <HelpIcon modalKey="buildCycles" />
+                      </label>
+                      <input
+                        type="number"
+                        value={sharedParams.buildCycles}
+                        onChange={(e) => updateSharedParam('buildCycles', parseInt(e.target.value))}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                        Rework Factor (default: 1.5)
+                        <HelpIcon modalKey="reworkFactor" />
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={sharedParams.reworkFactor}
+                        onChange={(e) => updateSharedParam('reworkFactor', parseFloat(e.target.value))}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                        Retries/Overhead (default: 1.1)
+                        <HelpIcon modalKey="retriesOverhead" />
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={sharedParams.retriesOverhead}
+                        onChange={(e) => updateSharedParam('retriesOverhead', parseFloat(e.target.value))}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                        Pilot Months (default: 3)
+                        <HelpIcon modalKey="pilotMonths" />
+                      </label>
+                      <input
+                        type="number"
+                        value={sharedParams.pilotMonths}
+                        onChange={(e) => updateSharedParam('pilotMonths', parseInt(e.target.value))}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '32px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+                  <h2 style={{ fontSize: '20px', fontWeight: '600', margin: '0 0 8px 0', color: '#111827' }}>
+                    Runtime Parameters
+                  </h2>
+                  <p style={{ fontSize: '14px', color: '#6b7280', margin: '0 0 24px 0' }}>
+                    Shared across all use cases
+                  </p>
+                  
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                        Events per Transaction (default: 80)
+                        <HelpIcon modalKey="eventsPerTransaction" />
+                      </label>
+                      <input
+                        type="number"
+                        value={sharedParams.eventsPerTransaction}
+                        onChange={(e) => updateSharedParam('eventsPerTransaction', parseInt(e.target.value))}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                        Year 2 Growth % (default: 20)
+                        <HelpIcon modalKey="yearlyGrowth" />
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={sharedParams.y2Growth * 100}
+                        onChange={(e) => updateSharedParam('y2Growth', parseFloat(e.target.value) / 100)}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px' }}>
+                        Year 3 Growth % (default: 12)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={sharedParams.y3Growth * 100}
+                        onChange={(e) => updateSharedParam('y3Growth', parseFloat(e.target.value) / 100)}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px' }}>
+                        Year 4 Growth % (default: 10)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={sharedParams.y4Growth * 100}
+                        onChange={(e) => updateSharedParam('y4Growth', parseFloat(e.target.value) / 100)}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '8px' }}>
+                        Year 5 Growth % (default: 8)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={sharedParams.y5Growth * 100}
+                        onChange={(e) => updateSharedParam('y5Growth', parseFloat(e.target.value) / 100)}
+                        style={{
+                          width: '100%', padding: '12px', border: '1px solid #d1d5db',
+                          borderRadius: '6px', fontSize: '14px'
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div style={{ textAlign: 'center' }}>
+              <button
+                onClick={() => setActiveTab('dashboard')}
+                style={{
+                  padding: '16px 48px', backgroundColor: '#3b82f6', color: 'white',
+                  border: 'none', borderRadius: '8px', fontSize: '16px', fontWeight: '600',
+                  cursor: 'pointer', boxShadow: '0 4px 6px rgba(59, 130, 246, 0.3)'
+                }}
+              >
+                View Dashboard
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* DASHBOARD TAB */}
+        {activeTab === 'dashboard' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            {/* Hero Metrics */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '16px' }}>
+              <div style={{ 
+                backgroundColor: 'white', borderRadius: '8px', padding: '24px',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.1)', borderTop: `4px solid ${calculations.roiColor}`,
+                display: 'flex', flexDirection: 'column'
+              }}>
+                <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: '500', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                  1st Year ROI
+                  <HelpIcon modalKey="roi" />
+                </div>
+                <div style={{ fontSize: '32px', fontWeight: '700', color: calculations.roiColor, lineHeight: '1.2', minHeight: '38px', display: 'flex', alignItems: 'center' }}>
+                  {calculations.firstYearROI.toFixed(0)}%
+                </div>
+              </div>
+
+              <div style={{ 
+                backgroundColor: 'white', borderRadius: '8px', padding: '24px',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.1)', borderTop: `4px solid ${calculations.paybackColor}`,
+                display: 'flex', flexDirection: 'column'
+              }}>
+                <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: '500', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                  Payback Period
+                  <HelpIcon modalKey="payback" />
+                </div>
+                <div style={{ fontSize: '26px', fontWeight: '700', color: calculations.paybackColor, lineHeight: '1.2', minHeight: '38px', display: 'flex', alignItems: 'center' }}>
+                  {formatPayback(calculations.paybackMonths)}
+                </div>
+              </div>
+
+              <div style={{ 
+                backgroundColor: 'white', borderRadius: '8px', padding: '24px',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.1)', borderTop: '4px solid #6b7280',
+                display: 'flex', flexDirection: 'column'
+              }}>
+                <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: '500', marginBottom: '8px' }}>
+                  1st Year Cost
+                </div>
+                <div style={{ fontSize: '26px', fontWeight: '700', color: '#111827', lineHeight: '1.2', minHeight: '38px', display: 'flex', alignItems: 'center' }}>
+                  {formatCurrency(calculations.amountDueYear1)}
+                </div>
+              </div>
+
+              <div style={{ 
+                backgroundColor: 'white', borderRadius: '8px', padding: '24px',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.1)', borderTop: `4px solid ${calculations.utilizationColor}`,
+                display: 'flex', flexDirection: 'column'
+              }}>
+                <div style={{ fontSize: '12px', color: '#6b7280', fontWeight: '500', marginBottom: '8px', display: 'flex', alignItems: 'center' }}>
+                  Credit Utilization
+                  <HelpIcon modalKey="utilization" />
+                </div>
+                <div style={{ fontSize: '32px', fontWeight: '700', color: calculations.utilizationColor, lineHeight: '1.2', minHeight: '38px', display: 'flex', alignItems: 'center' }}>
+                  {formatPercent(calculations.overallUtilization)}
+                </div>
+              </div>
+            </div>
+
+            {/* Contract & Financial Summary */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 20px 0', color: '#111827' }}>
+                Contract & Financial Summary
+              </h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', fontSize: '14px' }}>
+                <div style={{ padding: '12px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                  <div style={{ color: '#6b7280', marginBottom: '4px' }}>Total Contract Value</div>
+                  <div style={{ fontWeight: '600', color: '#111827' }}>{formatCurrency(calculations.totalContractValue)}</div>
+                </div>
+                <div style={{ padding: '12px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                  <div style={{ color: '#6b7280', marginBottom: '4px' }}>Total Annual Value</div>
+                  <div style={{ fontWeight: '600', color: '#111827' }}>{formatCurrency(calculations.totalAnnualValueAllUseCases)}</div>
+                </div>
+                <div style={{ padding: '12px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                  <div style={{ color: '#6b7280', marginBottom: '4px' }}>Total Credits Available</div>
+                  <div style={{ fontWeight: '600', color: '#111827' }}>{formatNumber(calculations.totalCreditsAvailableTerm)} credits</div>
+                </div>
+                <div style={{ padding: '12px', backgroundColor: '#f9fafb', borderRadius: '6px' }}>
+                  <div style={{ color: '#6b7280', marginBottom: '4px' }}>Expected Credits Burned</div>
+                  <div style={{ fontWeight: '600', color: '#111827' }}>{formatNumber(calculations.totalCreditsAllUseCases)} credits</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Per-Use-Case Breakdown */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 20px 0', color: '#111827' }}>
+                Use Case Breakdown
+              </h3>
+              <table style={{ width: '100%', fontSize: '14px', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ borderBottom: '2px solid #e5e7eb' }}>
+                    <th style={{ textAlign: 'left', padding: '12px', color: '#6b7280', fontWeight: '500' }}>Use Case</th>
+                    <th style={{ textAlign: 'right', padding: '12px', color: '#6b7280', fontWeight: '500' }}>Credits</th>
+                    <th style={{ textAlign: 'right', padding: '12px', color: '#6b7280', fontWeight: '500' }}>Annual Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {calculations.useCaseResults.map((uc, index) => (
+                    <tr key={uc.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '12px', fontWeight: '500', color: '#111827' }}>{uc.name}</td>
+                      <td style={{ textAlign: 'right', padding: '12px', color: '#111827' }}>{formatNumber(uc.totalCredits)}</td>
+                      <td style={{ textAlign: 'right', padding: '12px', color: '#10b981', fontWeight: '600' }}>{formatCurrency(uc.totalAnnualValue)}</td>
+                    </tr>
+                  ))}
+                  <tr style={{ fontWeight: '600', backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '12px', color: '#111827' }}>Total</td>
+                    <td style={{ textAlign: 'right', padding: '12px', color: '#111827' }}>{formatNumber(calculations.totalCreditsAllUseCases)}</td>
+                    <td style={{ textAlign: 'right', padding: '12px', color: '#10b981' }}>{formatCurrency(calculations.totalAnnualValueAllUseCases)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Utilization Assessment */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <div style={{ 
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                marginBottom: '16px', paddingBottom: '12px',
+                borderBottom: `3px solid ${calculations.riskColor}`
+              }}>
+                <div style={{ fontSize: '18px', fontWeight: '600', color: '#111827', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '20px', color: calculations.riskColor }}>
+                    {calculations.riskStatus === 'Healthy' ? '✓' : '⚠'}
+                  </span>
+                  Utilization Assessment
+                </div>
+                <div style={{ 
+                  padding: '4px 12px', borderRadius: '12px', fontSize: '13px', fontWeight: '600',
+                  backgroundColor: calculations.riskColor + '15', color: calculations.riskColor
+                }}>
+                  {calculations.riskStatus}
+                </div>
+              </div>
+
+              <div style={{ fontSize: '15px', color: '#111827', lineHeight: '1.7', marginBottom: '24px' }}>
+                {calculations.riskMessage}
+              </div>
+              
+              <div style={{ fontSize: '13px', fontWeight: '600', color: '#374151', marginBottom: '12px' }}>
+                Credit Utilization by Year
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {calculations.utilizationByYear.map(year => {
+                  const util = year.utilization;
+                  const barColor = util > 0.95 ? '#ef4444' : util > 0.85 ? '#f59e0b' : util >= 0.65 ? '#10b981' : util >= 0.40 ? '#f59e0b' : '#ef4444';
+                  const utilPercent = Math.min(util * 100, 150);
+                  
+                  return (
+                    <div key={year.year}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '13px', fontWeight: '500', color: '#6b7280' }}>
+                        <span>Year {year.year}</span>
+                      </div>
+                      <div style={{ position: 'relative' }}>
+                        <div style={{
+                          position: 'absolute',
+                          left: `${utilPercent}%`,
+                          top: '-22px',
+                          transform: 'translateX(-50%)',
+                          fontSize: '13px',
+                          fontWeight: '600',
+                          color: barColor,
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {(util * 100).toFixed(0)}%
+                        </div>
+                        
+                        <div style={{ width: '100%', height: '10px', backgroundColor: '#e5e7eb', borderRadius: '4px', overflow: 'visible', position: 'relative' }}>
+                          <div style={{ 
+                            width: `${utilPercent}%`, height: '100%',
+                            backgroundColor: barColor, borderRadius: '4px'
+                          }}></div>
+                          
+                          <div style={{
+                            position: 'absolute', left: '100%', top: '-2px', bottom: '-2px',
+                            width: '2px', backgroundColor: '#374151', zIndex: 10
+                          }}></div>
+                          
+                          <div style={{
+                            position: 'absolute', left: '100%', top: '-20px',
+                            transform: 'translateX(-50%)', fontSize: '10px',
+                            color: '#374151', fontWeight: '600'
+                          }}>
+                            100%
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Waterfall Chart */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 20px 0', color: '#111827' }}>
+                Credit Consumption Breakdown
+              </h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={waterfallData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                  <YAxis tick={{ fontSize: 12 }} />
+                  <Tooltip 
+                    formatter={(value) => formatNumber(value) + ' credits'}
+                    contentStyle={{ fontSize: '12px' }}
+                  />
+                  <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+                    {waterfallData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Utilization Trend Chart */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 20px 0', color: '#111827' }}>
+                Utilization Trend by Year
+              </h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart
+                  data={calculations.utilizationByYear.map(y => ({
+                    year: `Year ${y.year}`,
+                    utilization: y.utilization * 100
+                  }))}
+                  margin={{ top: 20, right: 50, left: 20, bottom: 5 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="year" tick={{ fontSize: 12 }} />
+                  <YAxis 
+                    domain={[0, 100]} 
+                    tick={{ fontSize: 12 }}
+                    label={{ value: 'Utilization %', angle: -90, position: 'insideLeft', style: { fontSize: 12 } }}
+                  />
+                  <Tooltip 
+                    formatter={(value) => `${value.toFixed(0)}%`}
+                    contentStyle={{ fontSize: '12px' }}
+                  />
+                  <ReferenceLine y={95} stroke="#ef4444" strokeDasharray="3 3">
+                    <Label value="Overrun Risk" position="right" style={{ fontSize: 10, fill: '#ef4444' }} offset={5} />
+                  </ReferenceLine>
+                  <ReferenceLine y={85} stroke="#f59e0b" strokeDasharray="3 3">
+                    <Label value="85%" position="right" style={{ fontSize: 10, fill: '#f59e0b' }} offset={5} />
+                  </ReferenceLine>
+                  <ReferenceLine y={65} stroke="#10b981" strokeDasharray="3 3">
+                    <Label value="65%" position="right" style={{ fontSize: 10, fill: '#10b981' }} offset={5} />
+                  </ReferenceLine>
+                  <ReferenceLine y={40} stroke="#f59e0b" strokeDasharray="3 3">
+                    <Label value="40%" position="right" style={{ fontSize: 10, fill: '#f59e0b' }} offset={5} />
+                  </ReferenceLine>
+                  <Line 
+                    type="monotone" 
+                    dataKey="utilization" 
+                    stroke="#3b82f6" 
+                    strokeWidth={3}
+                    dot={{ fill: '#3b82f6', r: 6 }}
+                    label={{ 
+                      position: 'top', 
+                      formatter: (value) => `${value.toFixed(0)}%`,
+                      style: { fontSize: 13, fontWeight: 600, fill: '#3b82f6' },
+                      offset: 10
+                    }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', marginTop: '16px', fontSize: '11px', color: '#6b7280' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ width: '12px', height: '12px', backgroundColor: '#ef4444', borderRadius: '2px' }}></div>
+                  <span>Overrun Risk (&gt;95%)</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ width: '12px', height: '12px', backgroundColor: '#10b981', borderRadius: '2px' }}></div>
+                  <span>Optimal (65-85%)</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ width: '12px', height: '12px', backgroundColor: '#f59e0b', borderRadius: '2px' }}></div>
+                  <span>Monitor (&lt;40% or 86-94%)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SPREADSHEET VIEW TAB */}
+        {activeTab === 'spreadsheet' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            {/* Introduction */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h2 style={{ fontSize: '20px', fontWeight: '600', margin: '0 0 8px 0', color: '#111827' }}>
+                Calculation Spreadsheet View
+              </h2>
+              <p style={{ fontSize: '14px', color: '#6b7280', margin: 0 }}>
+                Detailed calculation tables showing formulas, intermediate values, and aggregations. All numbers tie back to inputs and are fully auditable.
+              </p>
+            </div>
+
+            {/* Use Case Summary Table */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', overflowX: 'auto' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 16px 0', color: '#111827' }}>
+                Use Case Summary
+              </h3>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #d1d5db' }}>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Use Case</th>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Type</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Volume (txns/yr)</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Events/Txn</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Build Credits</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Pilot Credits</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Runtime Y1</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Total Credits</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Annual Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {calculations.useCaseResults.map((ucResult, index) => {
+                    const uc = useCases.find(u => u.id === ucResult.id);
+                    const volume = uc.useCustomVolume ? uc.customTransactionVolume : tshirtSizes[uc.tshirtSize].transactions;
+                    return (
+                      <tr key={ucResult.id} style={{ backgroundColor: index % 2 === 0 ? 'white' : '#f9fafb' }}>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>{ucResult.name}</td>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>{uc.useCase}</td>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(volume)}</td>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{sharedParams.eventsPerTransaction}</td>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(ucResult.buildCredits)}</td>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(ucResult.pilotCredits)}</td>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(ucResult.runtimeByYear[0].credits)}</td>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', fontWeight: '600' }}>{formatNumber(ucResult.totalCredits)}</td>
+                        <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', color: '#10b981', fontWeight: '600' }}>{formatCurrency(ucResult.totalAnnualValue)}</td>
+                      </tr>
+                    );
+                  })}
+                  <tr style={{ backgroundColor: '#f3f4f6', fontWeight: '600', borderTop: '2px solid #d1d5db' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }} colSpan="4">TOTAL</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.totalBuildCredits)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.totalPilotCredits)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.useCaseResults.reduce((sum, uc) => sum + uc.runtimeByYear[0].credits, 0))}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.totalCreditsAllUseCases)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', color: '#10b981' }}>{formatCurrency(calculations.totalAnnualValueAllUseCases)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Build Phase Calculation Detail */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 16px 0', color: '#111827' }}>
+                Build Phase Calculation (Per Use Case)
+              </h3>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #d1d5db' }}>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Component</th>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Formula</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Base Events</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>125,000</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>125,000</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>× Complexity Multiplier</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>1.5</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>187,500</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>× Integration Factor</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>0.8</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>150,000</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>× Build Cycles</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>{sharedParams.buildCycles}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(150000 * sharedParams.buildCycles)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>× Rework Factor</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>{sharedParams.reworkFactor}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(150000 * sharedParams.buildCycles * sharedParams.reworkFactor)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>× Retries/Overhead</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>{sharedParams.retriesOverhead}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(150000 * sharedParams.buildCycles * sharedParams.reworkFactor * sharedParams.retriesOverhead)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>÷ Queries per Credit</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>100</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber((150000 * sharedParams.buildCycles * sharedParams.reworkFactor * sharedParams.retriesOverhead) / 100)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f3f4f6', fontWeight: '600', borderTop: '2px solid #d1d5db' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }} colSpan="2">Build Credits per Use Case</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber((150000 * sharedParams.buildCycles * sharedParams.reworkFactor * sharedParams.retriesOverhead) / 100)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>× Number of Use Cases</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>{useCases.length}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', color: '#3b82f6', fontWeight: '600' }}>{formatNumber(((150000 * sharedParams.buildCycles * sharedParams.reworkFactor * sharedParams.retriesOverhead) / 100) * useCases.length)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pilot Phase Calculation Detail */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 16px 0', color: '#111827' }}>
+                Pilot Phase Calculation (Per Use Case)
+              </h3>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #d1d5db' }}>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Component</th>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Formula</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Pilot Monthly Events</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>150,000</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>150,000</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>× Pilot Duration (months)</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>{sharedParams.pilotMonths}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(150000 * sharedParams.pilotMonths)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>÷ Queries per Credit</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>100</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber((150000 * sharedParams.pilotMonths) / 100)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f3f4f6', fontWeight: '600', borderTop: '2px solid #d1d5db' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }} colSpan="2">Pilot Credits per Use Case</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber((150000 * sharedParams.pilotMonths) / 100)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>× Number of Use Cases</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>{useCases.length}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', color: '#3b82f6', fontWeight: '600' }}>{formatNumber(((150000 * sharedParams.pilotMonths) / 100) * useCases.length)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Runtime Credits by Year */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', overflowX: 'auto' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 16px 0', color: '#111827' }}>
+                Runtime Credits by Year (All Use Cases)
+              </h3>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #d1d5db' }}>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Use Case</th>
+                    {Array.from({ length: sharedParams.contractTerm }, (_, i) => (
+                      <th key={i} style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Year {i + 1}</th>
+                    ))}
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Total Runtime</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {calculations.useCaseResults.map((ucResult, index) => (
+                    <tr key={ucResult.id} style={{ backgroundColor: index % 2 === 0 ? 'white' : '#f9fafb' }}>
+                      <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>{ucResult.name}</td>
+                      {ucResult.runtimeByYear.map((year, yearIndex) => (
+                        <td key={yearIndex} style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>
+                          {formatNumber(year.credits)}
+                        </td>
+                      ))}
+                      <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', fontWeight: '600' }}>
+                        {formatNumber(ucResult.runtimeByYear.reduce((sum, y) => sum + y.credits, 0))}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr style={{ backgroundColor: '#f3f4f6', fontWeight: '600', borderTop: '2px solid #d1d5db' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>TOTAL</td>
+                    {Array.from({ length: sharedParams.contractTerm }, (_, yearIndex) => (
+                      <td key={yearIndex} style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>
+                        {formatNumber(calculations.useCaseResults.reduce((sum, uc) => sum + (uc.runtimeByYear[yearIndex]?.credits || 0), 0))}
+                      </td>
+                    ))}
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', color: '#3b82f6' }}>
+                      {formatNumber(calculations.useCaseResults.reduce((sum, uc) => 
+                        sum + uc.runtimeByYear.reduce((ysum, y) => ysum + y.credits, 0), 0))}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Credit Consumption Summary */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 16px 0', color: '#111827' }}>
+                Credit Consumption Summary
+              </h3>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #d1d5db' }}>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Component</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Credits</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>% of Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Build Phase (All UCs)</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.totalBuildCredits)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{((calculations.totalBuildCredits / calculations.totalCreditsAllUseCases) * 100).toFixed(1)}%</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Pilot Phase (All UCs)</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.totalPilotCredits)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{((calculations.totalPilotCredits / calculations.totalCreditsAllUseCases) * 100).toFixed(1)}%</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Runtime (All Years, All UCs)</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.totalCreditsAllUseCases - calculations.totalBuildPilotCredits)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{(((calculations.totalCreditsAllUseCases - calculations.totalBuildPilotCredits) / calculations.totalCreditsAllUseCases) * 100).toFixed(1)}%</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f3f4f6', fontWeight: '600', borderTop: '2px solid #d1d5db' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Total Credits Burned</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.totalCreditsAllUseCases)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>100.0%</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Total Credits Available</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatNumber(calculations.totalCreditsAvailableTerm)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>-</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Headroom (Unused)</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', color: '#6b7280' }}>{formatNumber(calculations.headroom)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', color: '#6b7280' }}>{((calculations.headroom / calculations.totalCreditsAvailableTerm) * 100).toFixed(1)}%</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f3f4f6', fontWeight: '600', borderTop: '2px solid #d1d5db' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb' }}>Overall Utilization</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', color: calculations.utilizationColor }}>{formatPercent(calculations.overallUtilization)}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>-</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Financial Summary */}
+            <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: '600', margin: '0 0 16px 0', color: '#111827' }}>
+                Financial Summary
+              </h3>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f3f4f6', borderBottom: '2px solid #d1d5db' }}>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Metric</th>
+                    <th style={{ padding: '12px', textAlign: 'left', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Formula/Description</th>
+                    <th style={{ padding: '12px', textAlign: 'right', fontWeight: '600', color: '#111827', border: '1px solid #e5e7eb' }}>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>Annual Platform Fee</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>Layers × Price per Layer</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatCurrency(calculations.annualPlatformFee)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>Annual Consumption Fee</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>Credits/Year × Price × UCs</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right' }}>{formatCurrency(calculations.annualConsumptionFee)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>Annual Total Cost</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>Platform + Consumption</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', fontWeight: '600' }}>{formatCurrency(calculations.annualTotal)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>Total Contract Value (TCV)</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>Annual Total × Contract Term</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', fontWeight: '600', color: '#3b82f6' }}>{formatCurrency(calculations.totalContractValue)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>1st Year Amount Due</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontSize: '12px' }}>{sharedParams.paymentTerms === 'full_upfront' ? 'Full TCV (upfront)' : 'Annual Total'}</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', fontWeight: '600' }}>{formatCurrency(calculations.amountDueYear1)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb', borderTop: '2px solid #d1d5db' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>Total Annual Value (All UCs)</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontSize: '12px' }}>Labor Savings + Error Reduction</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', fontWeight: '600', color: '#10b981' }}>{formatCurrency(calculations.totalAnnualValueAllUseCases)}</td>
+                  </tr>
+                  <tr style={{ backgroundColor: 'white' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>1st Year ROI</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>(Value - Cost) / Cost × 100</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', fontWeight: '600', color: calculations.roiColor }}>{calculations.firstYearROI.toFixed(0)}%</td>
+                  </tr>
+                  <tr style={{ backgroundColor: '#f9fafb' }}>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontWeight: '500' }}>Payback Period</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', fontFamily: 'monospace', fontSize: '12px' }}>(Cost / Value) × 12 months</td>
+                    <td style={{ padding: '10px', border: '1px solid #e5e7eb', textAlign: 'right', fontWeight: '600', color: calculations.paybackColor }}>{formatPayback(calculations.paybackMonths)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* COMPARE TAB */}
+        {activeTab === 'compare' && scenarios.length >= 2 && (
+          <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '32px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: '600', margin: '0 0 24px 0', color: '#111827' }}>
+              Compare Scenarios
+            </h2>
+
+            <div style={{ marginBottom: '24px' }}>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '12px' }}>
+                Select scenarios to compare (up to 3):
+              </label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+                {scenarios.map(s => (
+                  <label key={s.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedScenarios.includes(s.id)}
+                      onChange={(e) => {
+                        if (e.target.checked && selectedScenarios.length < 3) {
+                          setSelectedScenarios([...selectedScenarios, s.id]);
+                        } else if (!e.target.checked) {
+                          setSelectedScenarios(selectedScenarios.filter(id => id !== s.id));
+                        }
+                      }}
+                      disabled={!selectedScenarios.includes(s.id) && selectedScenarios.length >= 3}
+                      style={{ width: '16px', height: '16px' }}
+                    />
+                    <span style={{ fontSize: '14px', color: '#111827' }}>{s.name}</span>
+                    <button
+                      onClick={(e) => { e.preventDefault(); deleteScenario(s.id); }}
+                      style={{
+                        padding: '2px 8px', backgroundColor: '#fee2e2', color: '#991b1b',
+                        border: 'none', borderRadius: '4px', fontSize: '11px',
+                        cursor: 'pointer', marginLeft: '8px'
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {selectedScenarios.length >= 2 && (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', fontSize: '14px', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #e5e7eb' }}>
+                      <th style={{ textAlign: 'left', padding: '12px', color: '#6b7280', fontWeight: '500', position: 'sticky', left: 0, backgroundColor: 'white' }}>
+                        Metric
+                      </th>
+                      {selectedScenarios.map(id => {
+                        const scenario = scenarios.find(s => s.id === id);
+                        return (
+                          <th key={id} style={{ textAlign: 'right', padding: '12px', color: '#111827', fontWeight: '600' }}>
+                            {scenario.name}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '12px', fontWeight: '500', color: '#6b7280', position: 'sticky', left: 0, backgroundColor: 'white' }}>
+                        1st Year ROI
+                      </td>
+                      {selectedScenarios.map(id => {
+                        const scenario = scenarios.find(s => s.id === id);
+                        const roi = scenario.calculations?.firstYearROI;
+                        return (
+                          <td key={id} style={{ textAlign: 'right', padding: '12px', color: roi > 0 ? '#10b981' : '#ef4444', fontWeight: '600' }}>
+                            {roi ? `${roi.toFixed(0)}%` : 'N/A'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '12px', fontWeight: '500', color: '#6b7280', position: 'sticky', left: 0, backgroundColor: 'white' }}>
+                        Payback Period
+                      </td>
+                      {selectedScenarios.map(id => {
+                        const scenario = scenarios.find(s => s.id === id);
+                        const months = scenario.calculations?.paybackMonths;
+                        return (
+                          <td key={id} style={{ textAlign: 'right', padding: '12px', color: '#111827' }}>
+                            {months ? formatPayback(months) : 'N/A'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '12px', fontWeight: '500', color: '#6b7280', position: 'sticky', left: 0, backgroundColor: 'white' }}>
+                        Total Contract Value
+                      </td>
+                      {selectedScenarios.map(id => {
+                        const scenario = scenarios.find(s => s.id === id);
+                        const tcv = scenario.calculations?.totalContractValue;
+                        return (
+                          <td key={id} style={{ textAlign: 'right', padding: '12px', color: '#111827' }}>
+                            {tcv ? formatCurrency(tcv) : 'N/A'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '12px', fontWeight: '500', color: '#6b7280', position: 'sticky', left: 0, backgroundColor: 'white' }}>
+                        Credit Utilization
+                      </td>
+                      {selectedScenarios.map(id => {
+                        const scenario = scenarios.find(s => s.id === id);
+                        const util = scenario.calculations?.overallUtilization;
+                        return (
+                          <td key={id} style={{ textAlign: 'right', padding: '12px', color: '#111827' }}>
+                            {util ? formatPercent(util) : 'N/A'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '12px', fontWeight: '500', color: '#6b7280', position: 'sticky', left: 0, backgroundColor: 'white' }}>
+                        Number of Use Cases
+                      </td>
+                      {selectedScenarios.map(id => {
+                        const scenario = scenarios.find(s => s.id === id);
+                        return (
+                          <td key={id} style={{ textAlign: 'right', padding: '12px', color: '#111827' }}>
+                            {scenario.useCases?.length || 'N/A'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                      <td style={{ padding: '12px', fontWeight: '500', color: '#6b7280', position: 'sticky', left: 0, backgroundColor: 'white' }}>
+                        Total Annual Value
+                      </td>
+                      {selectedScenarios.map(id => {
+                        const scenario = scenarios.find(s => s.id === id);
+                        const value = scenario.calculations?.totalAnnualValueAllUseCases;
+                        return (
+                          <td key={id} style={{ textAlign: 'right', padding: '12px', color: '#10b981', fontWeight: '600' }}>
+                            {value ? formatCurrency(value) : 'N/A'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {selectedScenarios.length < 2 && (
+              <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
+                Select at least 2 scenarios to compare
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* GLOSSARY TAB */}
+        {activeTab === 'glossary' && (
+          <div style={{ backgroundColor: 'white', borderRadius: '8px', padding: '40px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', maxWidth: '900px', margin: '0 auto' }}>
+            <h2 style={{ fontSize: '24px', fontWeight: '600', margin: '0 0 32px 0', color: '#111827' }}>
+              Glossary & Methodology
+            </h2>
+
+            <div style={{ marginBottom: '48px' }}>
+              <h3 style={{ fontSize: '18px', fontWeight: '600', margin: '0 0 20px 0', color: '#111827', borderBottom: '2px solid #e5e7eb', paddingBottom: '8px' }}>
+                Key Terms
+              </h3>
+              
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                <div>
+                  <h4 style={{ fontSize: '15px', fontWeight: '600', color: '#111827', margin: '0 0 8px 0' }}>Credit</h4>
+                  <p style={{ fontSize: '14px', color: '#4b5563', lineHeight: '1.6', margin: 0 }}>
+                    Commercial unit used for metering consumption in the BAIC platform. 1 credit = 100 queries (Uniphore VPC) or 400 queries (Customer VPC).
+                  </p>
+                </div>
+                <div>
+                  <h4 style={{ fontSize: '15px', fontWeight: '600', color: '#111827', margin: '0 0 8px 0' }}>Multi-Use Case</h4>
+                  <p style={{ fontSize: '14px', color: '#4b5563', lineHeight: '1.6', margin: 0 }}>
+                    The calculator supports modeling multiple AI use cases within a single contract. Each use case has its own volume, value drivers, and credit consumption, while sharing commercial terms and advanced parameters.
+                  </p>
+                </div>
+                <div>
+                  <h4 style={{ fontSize: '15px', fontWeight: '600', color: '#111827', margin: '0 0 8px 0' }}>Scenario Comparison</h4>
+                  <p style={{ fontSize: '14px', color: '#4b5563', lineHeight: '1.6', margin: 0 }}>
+                    Save different configurations (use case mix, volumes, growth rates) as named scenarios. Compare up to 3 scenarios side-by-side to evaluate trade-offs and optimize your investment.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+
+    
+    ReactDOM.render(<BAICCalculator />, document.getElementById('root'));
+  </script>
+</body>
+</html>
